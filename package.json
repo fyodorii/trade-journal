@@ -1,0 +1,9 @@
+{
+  "name": "trade-journal",
+  "private": true,
+  "scripts": {
+    "test": "node tests/core.test.js && node tests/import.test.js",
+    "mock": "node tests/build-mock.js",
+    "preview": "node tests/build-mock.js && python -m http.server 8791 --bind 127.0.0.1"
+  }
+}
