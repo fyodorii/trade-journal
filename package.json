@@ -1,6 +1,7 @@
 {
   "name": "trade-journal",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "test": "node tests/core.test.js && node tests/import.test.js",
     "mock": "node tests/build-mock.js",

@@ -100,6 +100,7 @@ table{font-size:15px}}
 </header>
 <div id="note" class="band" role="status" hidden></div>
 
+<p id="local" class="band soft sm" style="max-width:none;padding-block:10px" hidden>صفقاتك تُحفظ في هذا المتصفح على جهازك فقط، ولا تُرسل إلى أي مكان. مسح بيانات المتصفح يحذفها، فاحتفظ بنسخة من زر «تصدير CSV».</p>
 <main>
 <section id="v-journal">
   <div class="hero band" id="empty" hidden>
@@ -606,19 +607,31 @@ const later=()=>{touched=true;clearTimeout(sv);sv=setTimeout(saveSet,900)};
 async function saveSet(){if(!setDoc||!setOK)return;if(busy){again=true;return}busy=true;try{await setDoc.set({calc:Object.fromEntries(CID.map(i=>[i,$(i).value])),cap:capOK})}catch{}busy=false;if(again){again=false;saveSet()}}
 for(const v of['v-size','v-gann'])for(const ev of['input','change'])$(v).addEventListener(ev,()=>{calcSize();calcGann();later();if(ev==='change')render()});
 
+/* خارج Claude (موقع GitHub أو فتح الملف مباشرة) تُحفظ الصفقات في متصفح الزائر نفسه */
+function localStore(){
+  if(window.claude?.use||!(location.protocol==='file:'||/(^|\.)github\.io$|^localhost$|^127\.0\.0\.1$/.test(location.hostname)))return null;
+  const P='trade-journal/',ls=new Set;try{localStorage.setItem(P+'test','1');localStorage.removeItem(P+'test')}catch{return null}
+  const tell=()=>ls.forEach(f=>f()),get=k=>{try{return JSON.parse(localStorage.getItem(P+k))}catch{return null}},put=(k,v)=>{try{localStorage.setItem(P+k,JSON.stringify(v))}catch{throw{code:'quota_exceeded'}}tell()};
+  const snap=k=>{const v=get(k);return{id:k.split('/').pop(),exists:v!=null,data:()=>v,metadata:{fromCache:false}}};
+  const doc=k=>({id:k.split('/').pop(),get:async()=>snap(k),set:async v=>put(k,v),update:async v=>put(k,{...get(k),...v}),delete:async()=>{localStorage.removeItem(P+k);tell()}});
+  addEventListener('storage',e=>{if(!e.key||e.key.startsWith(P))tell()});
+  const db={doc,collection:c=>({doc:(id=Date.now().toString(36)+Math.random().toString(36).slice(2,10))=>doc(c+'/'+id),onSnapshot(f){const g=()=>f({docs:Object.keys(localStorage).filter(k=>k.startsWith(P+c+'/')).map(k=>snap(k.slice(P.length))).filter(d=>d.exists),metadata:{fromCache:false}});ls.add(g);g()}})};
+  const downloads={save:async({filename,data})=>{const a=document.createElement('a'),u=URL.createObjectURL(new Blob([data],{type:'text/csv;charset=utf-8'}));a.href=u;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(u),1e4)}};
+  return{db,downloads,user:{id:async()=>'me'},assets:null}}
 /* الاتصال */
 let rt=0;const soon=()=>{rt||=setTimeout(()=>{rt=0;render();if(tab&&!importing&&$('impdlg').open)preview()},importing||qbusy?300:0)};
 async function connect(){
+  const own=localStore(),use=async n=>own?own[n]:window.claude?.use?claude.use(n):null;$('local').hidden=!own;
   const off='الحفظ غير متاح الآن. افتح الصفحة وأنت مسجّل الدخول في Claude لتسجيل صفقاتك. الحاسبة تعمل.';
   let db=null,user=null,id=null;
   const slow=setTimeout(()=>{if(!ready){failed='تأخر الاتصال بصفقاتك المحفوظة. ما زلنا نحاول، وصفقاتك لم تُحذف.';render()}},10000);
-  try{if(window.claude?.use){[db,user]=await Promise.all([claude.use('db'),claude.use('user')]);id=await user?.id()}}catch{}
+  try{[db,user]=await Promise.all([use('db'),use('user')]);id=await user?.id()}catch{}
   if(!db||!id){clearTimeout(slow);failed=off;render();return}
   const root='data/users/'+id;col=db.collection(root+'/journal/trades');setDoc=db.doc(root+'/settings');
   col.onSnapshot(s=>{trades=s.docs.map(d=>({...d.data(),id:d.id}));if(!s.metadata.fromCache){clearTimeout(slow);ready=synced=true;failed=''}else if(trades.length)ready=true;soon()},()=>{clearTimeout(slow);failed='انقطع الاتصال بصفقاتك. أعد فتح الصفحة.';col=null;render()});
   setDoc.get().then(s=>{setOK=!s.metadata.fromCache;const c=s.exists&&s.data().calc;if(c&&!touched){for(const i of CID)if(typeof c[i]==='string')$(i).value=c[i];capOK=s.data().cap===true||c['s-cap']!=='1000';calcSize();calcGann();render()}else if(touched)later()}).catch(()=>{});
-  claude.use('assets').then(a=>{assets=a;$('shotrow').hidden=!a}).catch(()=>{});
-  claude.use('downloads').then(d=>{dl=d;render()}).catch(()=>{});
+  use('assets').then(a=>{assets=a;$('shotrow').hidden=!a}).catch(()=>{});
+  use('downloads').then(d=>{dl=d;render()}).catch(()=>{});
 }
 function start(d={}){
   qAdd(d.qn||3);
